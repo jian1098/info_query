@@ -309,13 +309,18 @@ def main():
         push_ok, push_reason = push_feishu(webhook, [("e城e家燃气余额", report)],
                                            template)
 
+    # 邮件推送策略：仅每月 1 号或燃气余额 < 20 时发送，其余日期只发飞书
+    should_email = time.localtime().tm_mday == 1 or low_balance
     mail_from = os.environ.get("MAIL_FROM")
     mail_auth = os.environ.get("MAIL_AUTH_CODE")
     mail_to = os.environ.get("MAIL_TO")
     mail_smtp_user = os.environ.get("MAIL_SMTP_USER") or mail_from
-    mail_ok, mail_reason = None, ("未配置（缺少 MAIL_FROM / MAIL_AUTH_CODE / MAIL_TO，"
-                                  "本次不发送）")
-    if mail_from and mail_auth and mail_to:
+    mail_ok, mail_reason = None, ""
+    if not (mail_from and mail_auth and mail_to):
+        mail_reason = "未配置（缺少 MAIL_FROM / MAIL_AUTH_CODE / MAIL_TO）"
+    elif not should_email:
+        mail_reason = "未推送（非每月1号且余额充足，仅发飞书）"
+    else:
         subject = "e城e家燃气余额查询 · %s · %s" % (
             {"green": "成功", "yellow": "余额不足", "red": "失败"}.get(template, template),
             time.strftime("%Y-%m-%d %H:%M"))
@@ -336,8 +341,12 @@ def main():
         try:
             push_line = ("✅ 已推送到飞书" if push_ok
                          else "❌ 推送失败：%s" % push_reason)
-            mail_line = ("✅ 已发送邮件" if mail_ok
-                         else "❌ 邮件发送失败：%s" % mail_reason)
+            if mail_ok is True:
+                mail_line = "✅ 已发送邮件"
+            elif mail_ok is False:
+                mail_line = "❌ 邮件发送失败：%s" % mail_reason
+            else:
+                mail_line = "⏭️ %s" % mail_reason
             with open(result_file, "w", encoding="utf-8") as f:
                 f.write("| 项目 | 结论 |\n| --- | --- |\n")
                 f.write("| e城e家燃气余额 | %s |\n" % report.replace("\n", "<br>"))
