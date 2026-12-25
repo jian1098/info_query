@@ -17,6 +17,7 @@
 
 import json
 import os
+import re
 import secrets
 import smtplib
 import ssl
@@ -208,7 +209,14 @@ def push_feishu(webhook, sections, template):
 # ---------------------------------------------------------------- 邮件（QQ SMTP）
 
 # 默认 QQ 邮箱；可用 MAIL_SMTP_HOST 环境变量换其他 SMTP 服务
-SMTP_HOST = os.environ.get("MAIL_SMTP_HOST") or "smtp.qq.com"
+def _smtp_host():
+    host = (os.environ.get("MAIL_SMTP_HOST") or "smtp.qq.com").strip()
+    # 容忍 "host:port"、结尾斜杠、多余空白等写法
+    host = re.split(r"[:/]", host.strip())[0].strip()
+    return host or "smtp.qq.com"
+
+
+SMTP_HOST = _smtp_host()
 # 465 SSL 优先，连接被断开时回退 587 STARTTLS
 SMTP_PORTS = [(465, "ssl"), (587, "starttls")]
 
@@ -246,6 +254,7 @@ def send_email(mail_from, smtp_user, auth_code, mail_to, subject, text):
     msg["From"] = formataddr(("info_query", mail_from))
     msg["To"] = ", ".join(recipients)
     msg_string = msg.as_string()
+    log("使用 SMTP：%s（登录用户：%s）" % (SMTP_HOST, smtp_user))
     errors = []
     for port, mode in SMTP_PORTS:
         try:
