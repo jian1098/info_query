@@ -1,0 +1,73 @@
+name: e城e家燃气余额查询
+
+on:
+  schedule:
+    # 北京时间每天 10:00 执行一次（GitHub cron 用 UTC，北京时间 = UTC+8）
+    - cron: "0 2 * * *"    # 02:00 UTC = 10:00 北京
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ecej-gas-balance
+  cancel-in-progress: false
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 定位 Python 解释器
+        id: py
+        run: |
+          set -euo pipefail
+          PY="$(command -v python3 || command -v python || true)"
+          if [ -z "$PY" ]; then
+            echo "未找到可用的 Python 解释器" >&2
+            exit 1
+          fi
+          "$PY" -c 'import sys; print("使用解释器:", sys.executable, sys.version.split()[0])'
+          echo "python_path=$PY" >> "$GITHUB_OUTPUT"
+
+      - name: 查询燃气余额并推送飞书
+        id: run
+        env:
+          ECEJ_TOKEN: ${{ secrets.ECEJ_TOKEN }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          ECEJ_RESULT_FILE: ${{ runner.temp }}/gas_result.md
+        run: |
+          set -uo pipefail
+          PY="${{ steps.py.outputs.python_path }}"
+          set +e
+          "$PY" query_gas_balance.py
+          code=$?
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ]; then
+            echo "::warning::本轮查询或推送未全部成功，详见上方日志"
+          fi
+          exit 0
+
+      - name: 汇总
+        if: always()
+        env:
+          RESULT_FILE: ${{ runner.temp }}/gas_result.md
+        run: |
+          set -uo pipefail
+          {
+            echo "### e城e家燃气余额查询"
+            echo ""
+            echo "- 运行时间：$(date -u '+%Y-%m-%d %H:%M:%S UTC')（cron 为 UTC）"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$RESULT_FILE" ]; then
+            cat "$RESULT_FILE" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- 未产出结论，请查看上方日志" >> "$GITHUB_STEP_SUMMARY"
+          fi

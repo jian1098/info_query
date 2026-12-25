@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""查询 e城e家小程序天然气余额，并推送到飞书机器人。
+
+流程：
+  1. POST /livingpay/v3/xcx/getBingCardListV5.json 获取绑定卡片列表，
+     从中动态取 cityId / companyCode / businessType / contractNo /
+     paymentNo / meterType 等参数；
+  2. POST /cfgcenter/familyDevice/queryGasMeter 查询燃气余额；
+  3. 推送飞书机器人（燃气余额 / 燃气表阀门状态 / 电池电量）。
+
+用法（GitHub Actions 环境变量）：
+  ECEJ_TOKEN        e城e家 token（必填，来自 GitHub Secrets）
+  FEISHU_WEBHOOK    飞书自定义机器人 webhook（必填，来自 GitHub Secrets）
+  ECEJ_RESULT_FILE  可选，结果 Markdown 写入此文件供 step summary 展示
+"""
+
+import json
+import os
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.request
+
+BASE_URL = "https://wechatapp.ecej.com"
+CARD_LIST_URL = BASE_URL + "/livingpay/v3/xcx/getBingCardListV5.json"
+GAS_METER_URL = BASE_URL + "/cfgcenter/familyDevice/queryGasMeter"
+MAX_RETRY = 3
+
+# 卡列表接口未提供、余额接口需要的参数，暂时写死
+FIXED_TERMINAL_TYPE = 201
+FIXED_E_APP_KEY = "Tn535XYcTn535XYc"
+# 签名算法未知，先沿用抓包值；若接口开始报签名错误需重新抓包更新
+FIXED_SIGN = "CDCA093F0542D7A766F606D96600797A"
+
+UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)"
+
+
+def log(msg):
+    print("[%s] %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg), flush=True)
+
+
+def post_json(url, token, body):
+    """POST JSON 请求，返回解析后的 payload；网络/5xx 自动重试。"""
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else b"{}"
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "token": token,
+            "User-Agent": UA,
+        },
+    )
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            with urllib.request.urlopen(req, timeout=15,
+                                        context=ssl.create_default_context()) as resp:
+                return json.loads(resp.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and attempt < MAX_RETRY:
+                log("HTTP %s，退避后重试（%d/%d）" % (e.code, attempt, MAX_RETRY))
+                time.sleep(2.0 * attempt)
+                continue
+            raise RuntimeError("HTTP %s" % e.code)
+        except Exception as e:
+            if attempt < MAX_RETRY:
+                log("请求异常，退避后重试（%d/%d）：%s: %s"
+                    % (attempt, MAX_RETRY, type(e).__name__, e))
+                time.sleep(2.0 * attempt)
+                continue
+            raise RuntimeError("重试 %d 次后仍异常：%s: %s" % (MAX_RETRY, type(e).__name__, e))
+
+
+def fetch_card_list(token):
+    """获取绑定卡片列表，返回第一张卡片 dict。"""
+    payload = post_json(CARD_LIST_URL, token, {})
+    log("卡列表响应：%s" % json.dumps(payload, ensure_ascii=False))
+    if payload.get("resultCode") != 200:
+        raise RuntimeError("卡列表接口返回 resultCode=%s message=%s" % (
+            payload.get("resultCode"), payload.get("message") or "未知错误"))
+    data = payload.get("data")
+    if isinstance(data, dict):
+        cards = data.get("data") or data.get("list") or data.get("records") or []
+    elif isinstance(data, list):
+        cards = data
+    else:
+        cards = []
+    if not cards:
+        raise RuntimeError("卡列表为空，未绑定任何卡片")
+    card = cards[0]
+    log("使用卡片：contractNo=%s paymentNo=%s cardType=%s"
+        % (card.get("contractNo"), card.get("paymentNo"), card.get("cardType")))
+    return card
+
+
+def query_gas_balance(token, card):
+    """用卡片信息构造 body 查询燃气余额，返回 data dict。"""
+    body = {
+        "terminalType": FIXED_TERMINAL_TYPE,
+        "cityId": card.get("cityId"),
+        "eAppKey": FIXED_E_APP_KEY,
+        "companyCode": card.get("companyCode"),
+        "businessType": card.get("businessType"),
+        "contractNo": card.get("contractNo"),
+        "paymentNumber": card.get("paymentNo"),
+        "meterType": card.get("meterType"),
+        "sign": FIXED_SIGN,
+        "timestamp": int(time.time() * 1000),
+    }
+    log("余额查询 body：%s" % json.dumps(body, ensure_ascii=False))
+    payload = post_json(GAS_METER_URL, token, body)
+    log("余额接口响应：%s" % json.dumps(payload, ensure_ascii=False))
+    if payload.get("resultCode") != 200:
+        raise RuntimeError("余额接口返回 resultCode=%s message=%s" % (
+            payload.get("resultCode"), payload.get("message") or "未知错误"))
+    return payload.get("data") or {}
+
+
+def push_feishu(webhook, sections, overall_ok):
+    """推送到飞书自定义机器人，返回 (ok, reason)。"""
+    color = "green" if overall_ok else "red"
+    lines = []
+    for name, line in sections:
+        if lines:
+            lines.append("")
+        lines += ["**%s**" % name, line]
+    payload = {
+        "msg_type": "interactive",
+        "card": {
+            "config": {"wide_screen_mode": True},
+            "header": {
+                "template": color,
+                "title": {"tag": "plain_text",
+                          "content": "e城e家燃气余额查询 · %s"
+                                     % ("成功" if overall_ok else "失败")},
+            },
+            "elements": [{"tag": "div", "text": {"tag": "lark_md", "content": "\n".join(lines)}}],
+        },
+    }
+    data = json.dumps(payload).encode("utf-8")
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            req = urllib.request.Request(webhook, data=data, method="POST",
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=15,
+                                        context=ssl.create_default_context()) as resp:
+                body = json.loads(resp.read().decode("utf-8", "replace"))
+                log("飞书响应：%s" % json.dumps(body, ensure_ascii=False))
+                if body.get("code") == 0:
+                    return True, ""
+                return False, ("飞书返回码 %s（19001 多为地址不对；机器人若开了签名校验也会失败。"
+                               "检查 Secret FEISHU_WEBHOOK）" % body.get("code", "未知"))
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and attempt < MAX_RETRY:
+                log("飞书 HTTP %s，退避后重试（%d/%d）" % (e.code, attempt, MAX_RETRY))
+                time.sleep(2.0 * attempt)
+                continue
+            if e.code >= 500:
+                return False, "重试 %d 次后仍 HTTP %s" % (MAX_RETRY, e.code)
+            return False, "HTTP %s" % e.code
+        except Exception as e:
+            if attempt < MAX_RETRY:
+                log("飞书请求异常，退避后重试（%d/%d）：%s: %s"
+                    % (attempt, MAX_RETRY, type(e).__name__, e))
+                time.sleep(2.0 * attempt)
+                continue
+            return False, "重试 %d 次后仍异常：%s: %s" % (MAX_RETRY, type(e).__name__, e)
+
+
+def main():
+    token = os.environ.get("ECEJ_TOKEN")
+    webhook = os.environ.get("FEISHU_WEBHOOK")
+
+    if not token:
+        log("缺少环境变量 ECEJ_TOKEN")
+        return 2
+    if not webhook:
+        log("缺少环境变量 FEISHU_WEBHOOK，本次不推送")
+
+    log("=== 1/2 获取卡片列表 ===")
+    ok = False
+    report = ""
+    try:
+        card = fetch_card_list(token)
+        log("=== 2/2 查询燃气余额 ===")
+        data = query_gas_balance(token, card)
+        balance = data.get("gasMeterBalance")
+        valve = data.get("deviceEnum") or "未知"
+        battery = data.get("batteryStatusEnum") or "未知"
+        report = ("燃气余额：**%s** m³\n燃气表阀门：%s\n电池电量：%s"
+                  % (balance, valve, battery))
+        log("结论：%s | %s | %s" % (balance, valve, battery))
+        ok = True
+    except Exception as e:
+        report = "查询失败：%s" % e
+        log("结论：%s" % report)
+
+    push_ok, push_reason = None, "未配置（缺少 FEISHU_WEBHOOK，本次不推送）"
+    if webhook:
+        push_ok, push_reason = push_feishu(webhook, [("e城e家燃气余额", report)], ok)
+
+    result_json = {
+        "query": {"ok": ok, "report": report},
+        "push": {"ok": push_ok, "reason": push_reason},
+        "overall_ok": ok,
+    }
+    print("RESULT_JSON " + json.dumps(result_json, ensure_ascii=False))
+
+    result_file = os.environ.get("ECEJ_RESULT_FILE")
+    if result_file:
+        try:
+            push_line = ("✅ 已推送到飞书" if push_ok
+                         else "❌ 推送失败：%s" % push_reason)
+            with open(result_file, "w", encoding="utf-8") as f:
+                f.write("| 项目 | 结论 |\n| --- | --- |\n")
+                f.write("| e城e家燃气余额 | %s |\n" % report.replace("\n", "<br>"))
+                f.write("| 飞书推送 | %s |\n" % push_line)
+                f.write("| 整体 | %s |\n" % ("成功" if ok else "失败"))
+        except OSError as e:
+            log("结果文件写入失败：%s" % e)
+
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
