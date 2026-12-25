@@ -35,6 +35,9 @@ FIXED_E_APP_KEY = "Tn535XYcTn535XYc"
 # 签名算法未知，先沿用抓包值；若接口开始报签名错误需重新抓包更新
 FIXED_SIGN = "CDCA093F0542D7A766F606D96600797A"
 CLIENT_TYPE = "wxxcx"
+# appKey 疑似登录时下发、与 token 绑定的固定值，先沿用抓包值；
+# 可用环境变量 ECEJ_APP_KEY 覆盖（放入 GitHub Secrets）
+DEFAULT_APP_KEY = "20261225144249e793ad6b7ff4f924c6ee48d49f19b38d"
 
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)"
 
@@ -77,11 +80,6 @@ def post(url, token, body, content_type="application/json"):
             raise RuntimeError("重试 %d 次后仍异常：%s: %s" % (MAX_RETRY, type(e).__name__, e))
 
 
-def gen_app_key():
-    """appKey 抓包格式：14 位时间戳 + 32 位 hex。"""
-    return time.strftime("%Y%m%d%H%M%S") + secrets.token_hex(16)
-
-
 def multipart_body(fields):
     """构造 multipart/form-data body，返回 (body_bytes, content_type)。"""
     boundary = "----infoquery" + secrets.token_hex(12)
@@ -95,7 +93,7 @@ def multipart_body(fields):
 
 def fetch_card_list(token):
     """获取绑定卡片列表（form-data：token / appKey / clientType），返回第一张卡片 dict。"""
-    app_key = gen_app_key()
+    app_key = os.environ.get("ECEJ_APP_KEY") or DEFAULT_APP_KEY
     body, content_type = multipart_body([
         ("token", token),
         ("appKey", app_key),

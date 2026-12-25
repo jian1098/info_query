@@ -39,6 +39,7 @@ jobs:
         id: run
         env:
           ECEJ_TOKEN: ${{ secrets.ECEJ_TOKEN }}
+          ECEJ_APP_KEY: ${{ secrets.ECEJ_APP_KEY }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
           ECEJ_RESULT_FILE: ${{ runner.temp }}/gas_result.md
         run: |
