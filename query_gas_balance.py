@@ -143,9 +143,13 @@ def query_gas_balance(token, card):
     return payload.get("data") or {}
 
 
-def push_feishu(webhook, sections, overall_ok):
-    """推送到飞书自定义机器人，返回 (ok, reason)。"""
-    color = "green" if overall_ok else "red"
+LOW_BALANCE_THRESHOLD = 20
+LOW_BALANCE_TIP = "\n\n⚠️ 燃气余额不足，请前往「e城e家生活馆」小程序充值"
+
+
+def push_feishu(webhook, sections, template):
+    """推送到飞书自定义机器人，返回 (ok, reason)。template: green/yellow/red。"""
+    color = template
     lines = []
     for name, line in sections:
         if lines:
@@ -159,7 +163,8 @@ def push_feishu(webhook, sections, overall_ok):
                 "template": color,
                 "title": {"tag": "plain_text",
                           "content": "e城e家燃气余额查询 · %s"
-                                     % ("成功" if overall_ok else "失败")},
+                                     % {"green": "成功", "yellow": "余额不足",
+                                        "red": "失败"}.get(template, template)},
             },
             "elements": [{"tag": "div", "text": {"tag": "lark_md", "content": "\n".join(lines)}}],
         },
@@ -208,6 +213,7 @@ def main():
 
     log("=== 1/2 获取卡片列表 ===")
     ok = False
+    low_balance = False
     report = ""
     try:
         card = fetch_card_list(token)
@@ -218,15 +224,23 @@ def main():
         battery = data.get("batteryStatusEnum") or "未知"
         report = ("燃气余额：**%s** m³\n燃气表阀门：%s\n电池电量：%s"
                   % (balance, valve, battery))
+        try:
+            low_balance = float(balance) < LOW_BALANCE_THRESHOLD
+        except (TypeError, ValueError):
+            low_balance = False
+        if low_balance:
+            report += LOW_BALANCE_TIP
         log("结论：%s | %s | %s" % (balance, valve, battery))
         ok = True
     except Exception as e:
         report = "查询失败：%s" % e
         log("结论：%s" % report)
 
+    template = "red" if not ok else ("yellow" if low_balance else "green")
     push_ok, push_reason = None, "未配置（缺少 FEISHU_WEBHOOK，本次不推送）"
     if webhook:
-        push_ok, push_reason = push_feishu(webhook, [("e城e家燃气余额", report)], ok)
+        push_ok, push_reason = push_feishu(webhook, [("e城e家燃气余额", report)],
+                                           template)
 
     result_json = {
         "query": {"ok": ok, "report": report},

@@ -22,7 +22,7 @@
 - 查询流程：
   1. POST `https://wechatapp.ecej.com/livingpay/v3/xcx/getBingCardListV5.json` 获取绑定卡片列表（form-data 参数：`token` / `appKey` / `clientType=wxxcx`；`appKey` 疑似登录时下发的固定值，默认用抓包值，可用 Secret `ECEJ_APP_KEY` 覆盖），从中动态取 `cityId` / `companyCode` / `businessType` / `contractNo` / `paymentNo` / `meterType`；
   2. POST `https://wechatapp.ecej.com/cfgcenter/familyDevice/queryGasMeter` 查询燃气余额，推送燃气余额、燃气表阀门状态、电池电量 3 项。
-- 余额接口 body 中 `terminalType` / `eAppKey` / `sign` 暂时写死（`sign` 算法未知，若接口报签名错误需重新抓包）。
+- 余额接口 body 中 `terminalType` / `eAppKey` / `sign` 暂时写死（`sign` 算法未知，若接口报签名错误需重新抓包）；燃气余额低于 20 时飞书卡片变黄色并提醒前往「e城e家生活馆」小程序充值。
 
 所需 GitHub Secrets：
 
