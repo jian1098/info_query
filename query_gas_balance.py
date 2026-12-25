@@ -208,7 +208,26 @@ def push_feishu(webhook, sections, template):
 # ---------------------------------------------------------------- 邮件（QQ SMTP）
 
 SMTP_HOST = "smtp.qq.com"
-SMTP_PORT = 465
+# QQ 邮箱两个端口都试：465 SSL 优先，连接被断开时回退 587 STARTTLS
+SMTP_PORTS = [(465, "ssl"), (587, "starttls")]
+
+
+def _smtp_login_send(mail_from, auth_code, recipients, msg_string, port, mode):
+    if mode == "ssl":
+        smtp = smtplib.SMTP_SSL(SMTP_HOST, port, timeout=15)
+    else:
+        smtp = smtplib.SMTP(SMTP_HOST, port, timeout=15)
+        smtp.ehlo()
+        smtp.starttls(context=ssl.create_default_context())
+        smtp.ehlo()
+    try:
+        smtp.login(mail_from, auth_code)
+        smtp.sendmail(mail_from, recipients, msg_string)
+    finally:
+        try:
+            smtp.quit()
+        except Exception:
+            pass
 
 
 def send_email(mail_from, auth_code, mail_to, subject, text):
@@ -220,14 +239,17 @@ def send_email(mail_from, auth_code, mail_to, subject, text):
     msg["Subject"] = Header(subject, "utf-8")
     msg["From"] = formataddr(("info_query", mail_from))
     msg["To"] = ", ".join(recipients)
-    try:
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as smtp:
-            smtp.login(mail_from, auth_code)
-            smtp.sendmail(mail_from, recipients, msg.as_string())
-        log("邮件已发送至：%s" % ", ".join(recipients))
-        return True, ""
-    except Exception as e:
-        return False, "%s: %s" % (type(e).__name__, e)
+    msg_string = msg.as_string()
+    errors = []
+    for port, mode in SMTP_PORTS:
+        try:
+            _smtp_login_send(mail_from, auth_code, recipients, msg_string, port, mode)
+            log("邮件已发送至：%s（%s:%d %s）" % (", ".join(recipients), SMTP_HOST, port, mode))
+            return True, ""
+        except Exception as e:
+            errors.append("%d/%s: %s: %s" % (port, mode, type(e).__name__, e))
+            log("SMTP %d/%s 失败：%s: %s" % (port, mode, type(e).__name__, e))
+    return False, "；".join(errors)
 
 
 def main():
