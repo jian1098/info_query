@@ -20,9 +20,9 @@
 - 脚本：`query_gas_balance.py`
 - Workflow：`.github/workflows/gas_balance.yml`，每天北京时间 10:00 执行一次（cron `0 2 * * *` UTC）
 - 查询流程：
-  1. POST `https://wechatapp.ecej.com/livingpay/v3/xcx/getBingCardListV5.json` 获取绑定卡片列表，从中动态取 `cityId` / `companyCode` / `businessType` / `contractNo` / `paymentNo` / `meterType`；
+  1. POST `https://wechatapp.ecej.com/livingpay/v3/xcx/getBingCardListV5.json` 获取绑定卡片列表（form-data 参数：`token` / `appKey` / `clientType=wxxcx`，`appKey` 按抓包格式每次动态生成），从中动态取 `cityId` / `companyCode` / `businessType` / `contractNo` / `paymentNo` / `meterType`；
   2. POST `https://wechatapp.ecej.com/cfgcenter/familyDevice/queryGasMeter` 查询燃气余额，推送燃气余额、燃气表阀门状态、电池电量 3 项。
-- 请求头均带 `token` 字段；body 中 `terminalType` / `eAppKey` / `sign` 暂时写死（`sign` 算法未知，若接口报签名错误需重新抓包）。
+- 余额接口 body 中 `terminalType` / `eAppKey` / `sign` 暂时写死（`sign` 算法未知，若接口报签名错误需重新抓包）。
 
 所需 GitHub Secrets：
 

@@ -17,6 +17,7 @@
 
 import json
 import os
+import secrets
 import ssl
 import sys
 import time
@@ -33,6 +34,7 @@ FIXED_TERMINAL_TYPE = 201
 FIXED_E_APP_KEY = "Tn535XYcTn535XYc"
 # 签名算法未知，先沿用抓包值；若接口开始报签名错误需重新抓包更新
 FIXED_SIGN = "CDCA093F0542D7A766F606D96600797A"
+CLIENT_TYPE = "wxxcx"
 
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)"
 
@@ -41,15 +43,14 @@ def log(msg):
     print("[%s] %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg), flush=True)
 
 
-def post_json(url, token, body):
-    """POST JSON 请求，返回解析后的 payload；网络/5xx 自动重试。"""
-    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else b"{}"
+def post(url, token, body, content_type="application/json"):
+    """POST 请求，返回解析后的 payload；网络/5xx 自动重试。"""
     req = urllib.request.Request(
         url,
-        data=data,
+        data=body,
         method="POST",
         headers={
-            "Content-Type": "application/json",
+            "Content-Type": content_type,
             "token": token,
             "User-Agent": UA,
         },
@@ -76,9 +77,31 @@ def post_json(url, token, body):
             raise RuntimeError("重试 %d 次后仍异常：%s: %s" % (MAX_RETRY, type(e).__name__, e))
 
 
+def gen_app_key():
+    """appKey 抓包格式：14 位时间戳 + 32 位 hex。"""
+    return time.strftime("%Y%m%d%H%M%S") + secrets.token_hex(16)
+
+
+def multipart_body(fields):
+    """构造 multipart/form-data body，返回 (body_bytes, content_type)。"""
+    boundary = "----infoquery" + secrets.token_hex(12)
+    parts = []
+    for name, value in fields:
+        parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n"
+                      % (boundary, name, value)).encode("utf-8"))
+    parts.append(("--%s--\r\n" % boundary).encode("utf-8"))
+    return b"".join(parts), "multipart/form-data; boundary=%s" % boundary
+
+
 def fetch_card_list(token):
-    """获取绑定卡片列表，返回第一张卡片 dict。"""
-    payload = post_json(CARD_LIST_URL, token, {})
+    """获取绑定卡片列表（form-data：token / appKey / clientType），返回第一张卡片 dict。"""
+    app_key = gen_app_key()
+    body, content_type = multipart_body([
+        ("token", token),
+        ("appKey", app_key),
+        ("clientType", CLIENT_TYPE),
+    ])
+    payload = post(CARD_LIST_URL, token, body, content_type)
     log("卡列表响应：%s" % json.dumps(payload, ensure_ascii=False))
     if payload.get("resultCode") != 200:
         raise RuntimeError("卡列表接口返回 resultCode=%s message=%s" % (
@@ -113,7 +136,8 @@ def query_gas_balance(token, card):
         "timestamp": int(time.time() * 1000),
     }
     log("余额查询 body：%s" % json.dumps(body, ensure_ascii=False))
-    payload = post_json(GAS_METER_URL, token, body)
+    payload = post(GAS_METER_URL, token,
+                   json.dumps(body, ensure_ascii=False).encode("utf-8"))
     log("余额接口响应：%s" % json.dumps(payload, ensure_ascii=False))
     if payload.get("resultCode") != 200:
         raise RuntimeError("余额接口返回 resultCode=%s message=%s" % (
