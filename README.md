@@ -29,6 +29,8 @@
 - `ECEJ_TOKEN`：e城e家小程序 token（请求头 `token` 字段）
 - `ECEJ_APP_KEY`：卡列表接口的 appKey（可选；不配置则用代码内置的抓包值，appKey 失效时从小程序重新抓包后配置此项）
 - `FEISHU_WEBHOOK`：飞书自定义机器人 webhook 地址
-- `MAIL_FROM`：发件邮箱（QQ 邮箱，如 `xxx@qq.com`）
-- `MAIL_AUTH_CODE`：QQ 邮箱 SMTP 授权码（邮箱设置 → 账户 → POP3/SMTP 服务开启后获取）
+- `MAIL_FROM`：发件邮箱（QQ 邮箱，如 `xxx@qq.com`；若 QQ SMTP 拒绝 GitHub 海外 IP 可改用其他 SMTP 服务，配合 `MAIL_SMTP_HOST`）
+- `MAIL_AUTH_CODE`：邮箱 SMTP 授权码（QQ 邮箱在「设置 → 账户 → POP3/SMTP 服务」开启后获取）
+- `MAIL_SMTP_HOST`：SMTP 服务器地址（可选，默认 `smtp.qq.com`；QQ 邮箱封 GitHub 海外 IP 时可换 SendCloud：`smtpcloud.sohu.com`）
+- `MAIL_SMTP_USER`：SMTP 登录用户名（可选，默认同 `MAIL_FROM`；SendCloud 填 API_USER，与发件地址不同）
 - `MAIL_TO`：收件邮箱，多个用逗号分隔（可与其他任务共用）

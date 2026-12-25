@@ -43,6 +43,8 @@ jobs:
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
           MAIL_AUTH_CODE: ${{ secrets.MAIL_AUTH_CODE }}
+          MAIL_SMTP_HOST: ${{ secrets.MAIL_SMTP_HOST }}
+          MAIL_SMTP_USER: ${{ secrets.MAIL_SMTP_USER }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
           ECEJ_RESULT_FILE: ${{ runner.temp }}/gas_result.md
         run: |

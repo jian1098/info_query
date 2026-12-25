@@ -207,12 +207,14 @@ def push_feishu(webhook, sections, template):
 
 # ---------------------------------------------------------------- 邮件（QQ SMTP）
 
-SMTP_HOST = "smtp.qq.com"
-# QQ 邮箱两个端口都试：465 SSL 优先，连接被断开时回退 587 STARTTLS
+# 默认 QQ 邮箱；可用 MAIL_SMTP_HOST 环境变量换其他 SMTP 服务
+SMTP_HOST = os.environ.get("MAIL_SMTP_HOST") or "smtp.qq.com"
+# 465 SSL 优先，连接被断开时回退 587 STARTTLS
 SMTP_PORTS = [(465, "ssl"), (587, "starttls")]
 
 
-def _smtp_login_send(mail_from, auth_code, recipients, msg_string, port, mode):
+def _smtp_login_send(smtp_user, auth_code, mail_from, recipients, msg_string,
+                     port, mode):
     if mode == "ssl":
         smtp = smtplib.SMTP_SSL(SMTP_HOST, port, timeout=15)
     else:
@@ -221,7 +223,7 @@ def _smtp_login_send(mail_from, auth_code, recipients, msg_string, port, mode):
         smtp.starttls(context=ssl.create_default_context())
         smtp.ehlo()
     try:
-        smtp.login(mail_from, auth_code)
+        smtp.login(smtp_user, auth_code)
         smtp.sendmail(mail_from, recipients, msg_string)
     finally:
         try:
@@ -230,8 +232,12 @@ def _smtp_login_send(mail_from, auth_code, recipients, msg_string, port, mode):
             pass
 
 
-def send_email(mail_from, auth_code, mail_to, subject, text):
-    """通过 QQ 邮箱 SMTP 发纯文本邮件，返回 (ok, reason)。"""
+def send_email(mail_from, smtp_user, auth_code, mail_to, subject, text):
+    """通过 SMTP 发纯文本邮件，返回 (ok, reason)。
+
+    mail_from  : 邮件 From 头（发件人地址）
+    smtp_user  : SMTP 登录用户名（QQ 邮箱即邮箱地址；SendCloud 为 API_USER）
+    """
     recipients = [a.strip() for a in mail_to.replace(";", ",").split(",") if a.strip()]
     if not recipients:
         return False, "MAIL_TO 为空"
@@ -243,7 +249,8 @@ def send_email(mail_from, auth_code, mail_to, subject, text):
     errors = []
     for port, mode in SMTP_PORTS:
         try:
-            _smtp_login_send(mail_from, auth_code, recipients, msg_string, port, mode)
+            _smtp_login_send(smtp_user, auth_code, mail_from, recipients,
+                             msg_string, port, mode)
             log("邮件已发送至：%s（%s:%d %s）" % (", ".join(recipients), SMTP_HOST, port, mode))
             return True, ""
         except Exception as e:
@@ -296,13 +303,16 @@ def main():
     mail_from = os.environ.get("MAIL_FROM")
     mail_auth = os.environ.get("MAIL_AUTH_CODE")
     mail_to = os.environ.get("MAIL_TO")
-    mail_ok, mail_reason = None, "未配置（缺少 MAIL_FROM / MAIL_AUTH_CODE / MAIL_TO，本次不发送）"
+    mail_smtp_user = os.environ.get("MAIL_SMTP_USER") or mail_from
+    mail_ok, mail_reason = None, ("未配置（缺少 MAIL_FROM / MAIL_AUTH_CODE / MAIL_TO，"
+                                  "本次不发送）")
     if mail_from and mail_auth and mail_to:
         subject = "e城e家燃气余额查询 · %s · %s" % (
             {"green": "成功", "yellow": "余额不足", "red": "失败"}.get(template, template),
             time.strftime("%Y-%m-%d %H:%M"))
         mail_ok, mail_reason = send_email(
-            mail_from, mail_auth, mail_to, subject, report.replace("**", ""))
+            mail_from, mail_smtp_user, mail_auth, mail_to, subject,
+            report.replace("**", ""))
 
     result_json = {
         "query": {"ok": ok, "report": report},
