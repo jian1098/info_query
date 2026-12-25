@@ -9,9 +9,9 @@
 
 ## 通知推送
 
-当前支持 **飞书机器人**（interactive card）：脚本读取 `FEISHU_WEBHOOK` 环境变量推送，查询失败时卡片标红。
+当前支持 **飞书机器人**（interactive card）和 **QQ 邮箱邮件**（SMTP SSL 465 端口发纯文本，`MAIL_TO` 支持逗号/分号分隔多个收件人）：脚本读取 `FEISHU_WEBHOOK` / `MAIL_FROM` / `MAIL_AUTH_CODE` / `MAIL_TO` 环境变量推送，查询失败时飞书卡片标红。
 
-将来会扩展更多通知渠道（如企业微信、邮箱等），届时统一在脚本中按配置推送多个渠道。
+将来会扩展更多通知渠道（如企业微信、PushPlus 等），届时统一在脚本中按配置推送多个渠道。
 
 ## 任务
 
@@ -29,3 +29,6 @@
 - `ECEJ_TOKEN`：e城e家小程序 token（请求头 `token` 字段）
 - `ECEJ_APP_KEY`：卡列表接口的 appKey（可选；不配置则用代码内置的抓包值，appKey 失效时从小程序重新抓包后配置此项）
 - `FEISHU_WEBHOOK`：飞书自定义机器人 webhook 地址
+- `MAIL_FROM`：发件邮箱（QQ 邮箱，如 `xxx@qq.com`）
+- `MAIL_AUTH_CODE`：QQ 邮箱 SMTP 授权码（邮箱设置 → 账户 → POP3/SMTP 服务开启后获取）
+- `MAIL_TO`：收件邮箱，多个用逗号分隔（可与其他任务共用）

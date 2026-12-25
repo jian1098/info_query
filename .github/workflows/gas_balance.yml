@@ -41,6 +41,9 @@ jobs:
           ECEJ_TOKEN: ${{ secrets.ECEJ_TOKEN }}
           ECEJ_APP_KEY: ${{ secrets.ECEJ_APP_KEY }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          MAIL_AUTH_CODE: ${{ secrets.MAIL_AUTH_CODE }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
           ECEJ_RESULT_FILE: ${{ runner.temp }}/gas_result.md
         run: |
           set -uo pipefail

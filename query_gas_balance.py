@@ -18,11 +18,15 @@
 import json
 import os
 import secrets
+import smtplib
 import ssl
 import sys
 import time
 import urllib.error
 import urllib.request
+from email.header import Header
+from email.mime.text import MIMEText
+from email.utils import formataddr
 
 BASE_URL = "https://wechatapp.ecej.com"
 CARD_LIST_URL = BASE_URL + "/livingpay/v3/xcx/getBingCardListV5.json"
@@ -201,6 +205,31 @@ def push_feishu(webhook, sections, template):
             return False, "重试 %d 次后仍异常：%s: %s" % (MAX_RETRY, type(e).__name__, e)
 
 
+# ---------------------------------------------------------------- 邮件（QQ SMTP）
+
+SMTP_HOST = "smtp.qq.com"
+SMTP_PORT = 465
+
+
+def send_email(mail_from, auth_code, mail_to, subject, text):
+    """通过 QQ 邮箱 SMTP 发纯文本邮件，返回 (ok, reason)。"""
+    recipients = [a.strip() for a in mail_to.replace(";", ",").split(",") if a.strip()]
+    if not recipients:
+        return False, "MAIL_TO 为空"
+    msg = MIMEText(text, "plain", "utf-8")
+    msg["Subject"] = Header(subject, "utf-8")
+    msg["From"] = formataddr(("info_query", mail_from))
+    msg["To"] = ", ".join(recipients)
+    try:
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as smtp:
+            smtp.login(mail_from, auth_code)
+            smtp.sendmail(mail_from, recipients, msg.as_string())
+        log("邮件已发送至：%s" % ", ".join(recipients))
+        return True, ""
+    except Exception as e:
+        return False, "%s: %s" % (type(e).__name__, e)
+
+
 def main():
     token = os.environ.get("ECEJ_TOKEN")
     webhook = os.environ.get("FEISHU_WEBHOOK")
@@ -242,9 +271,21 @@ def main():
         push_ok, push_reason = push_feishu(webhook, [("e城e家燃气余额", report)],
                                            template)
 
+    mail_from = os.environ.get("MAIL_FROM")
+    mail_auth = os.environ.get("MAIL_AUTH_CODE")
+    mail_to = os.environ.get("MAIL_TO")
+    mail_ok, mail_reason = None, "未配置（缺少 MAIL_FROM / MAIL_AUTH_CODE / MAIL_TO，本次不发送）"
+    if mail_from and mail_auth and mail_to:
+        subject = "e城e家燃气余额查询 · %s · %s" % (
+            {"green": "成功", "yellow": "余额不足", "red": "失败"}.get(template, template),
+            time.strftime("%Y-%m-%d %H:%M"))
+        mail_ok, mail_reason = send_email(
+            mail_from, mail_auth, mail_to, subject, report.replace("**", ""))
+
     result_json = {
         "query": {"ok": ok, "report": report},
         "push": {"ok": push_ok, "reason": push_reason},
+        "mail": {"ok": mail_ok, "reason": mail_reason},
         "overall_ok": ok,
     }
     print("RESULT_JSON " + json.dumps(result_json, ensure_ascii=False))
@@ -254,10 +295,13 @@ def main():
         try:
             push_line = ("✅ 已推送到飞书" if push_ok
                          else "❌ 推送失败：%s" % push_reason)
+            mail_line = ("✅ 已发送邮件" if mail_ok
+                         else "❌ 邮件发送失败：%s" % mail_reason)
             with open(result_file, "w", encoding="utf-8") as f:
                 f.write("| 项目 | 结论 |\n| --- | --- |\n")
                 f.write("| e城e家燃气余额 | %s |\n" % report.replace("\n", "<br>"))
                 f.write("| 飞书推送 | %s |\n" % push_line)
+                f.write("| 邮件推送 | %s |\n" % mail_line)
                 f.write("| 整体 | %s |\n" % ("成功" if ok else "失败"))
         except OSError as e:
             log("结果文件写入失败：%s" % e)
