@@ -31,6 +31,6 @@
 - `FEISHU_WEBHOOK`：飞书自定义机器人 webhook 地址
 - `MAIL_FROM`：发件邮箱（QQ 邮箱，如 `xxx@qq.com`；若 QQ SMTP 拒绝 GitHub 海外 IP 可改用其他 SMTP 服务，配合 `MAIL_SMTP_HOST`）
 - `MAIL_AUTH_CODE`：邮箱 SMTP 授权码（QQ 邮箱在「设置 → 账户 → POP3/SMTP 服务」开启后获取）
-- `MAIL_SMTP_HOST`：SMTP 服务器地址（可选，默认 `smtp.qq.com`；QQ 邮箱封 GitHub 海外 IP 时可换 SendCloud：`smtpcloud.sohu.com`）
+- `MAIL_SMTP_HOST`：SMTP 服务器地址（可选，默认 `smtp.qq.com`；QQ 邮箱封 GitHub 海外 IP 时可换 SendCloud：`smtp.sendcloud.net`，实测 587/STARTTLS 可用，465/SSL 会被断开）
 - `MAIL_SMTP_USER`：SMTP 登录用户名（可选，默认同 `MAIL_FROM`；SendCloud 填 API_USER，与发件地址不同）
 - `MAIL_TO`：收件邮箱，多个用逗号分隔（可与其他任务共用）

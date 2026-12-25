@@ -217,8 +217,8 @@ def _smtp_host():
 
 
 SMTP_HOST = _smtp_host()
-# 465 SSL 优先，连接被断开时回退 587 STARTTLS
-SMTP_PORTS = [(465, "ssl"), (587, "starttls")]
+# 587 STARTTLS 优先（SendCloud 实测 465/SSL 会断连），失败回退 465 SSL
+SMTP_PORTS = [(587, "starttls"), (465, "ssl")]
 
 
 def _smtp_login_send(smtp_user, auth_code, mail_from, recipients, msg_string,
