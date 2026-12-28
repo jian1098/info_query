@@ -19,15 +19,11 @@
 
 - 脚本：`query_gas_balance.py`
 - Workflow：`.github/workflows/gas_balance.yml`，每天北京时间 10:00 执行一次（cron `0 2 * * *` UTC）
-- 查询流程：
-  1. POST `https://wechatapp.ecej.com/livingpay/v3/xcx/getBingCardListV5.json` 获取绑定卡片列表（form-data 参数：`token` / `appKey` / `clientType=wxxcx`；`appKey` 疑似登录时下发的固定值，默认用抓包值，可用 Secret `ECEJ_APP_KEY` 覆盖），从中动态取 `cityId` / `companyCode` / `businessType` / `contractNo` / `paymentNo` / `meterType`；
-  2. POST `https://wechatapp.ecej.com/cfgcenter/familyDevice/queryGasMeter` 查询燃气余额，推送燃气余额、燃气表阀门状态、电池电量 3 项。
-- 余额接口 body 中 `terminalType` / `eAppKey` / `sign` 暂时写死（`sign` 算法未知，若接口报签名错误需重新抓包）；燃气余额低于 20 时飞书卡片变黄色并提醒前往「e城e家生活馆」小程序充值。
+- 查询流程：POST `https://wechatapp.ecej.com/cfgcenter/familyDevice/queryGasMeter` 查询燃气余额（body 参数固定抓包值，`sign`/`timestamp` 为抓包时的值，若接口报错需重新抓包更新），推送燃气余额、燃气表阀门状态、电池电量 3 项。
 
 所需 GitHub Secrets：
 
 - `ECEJ_TOKEN`：e城e家小程序 token（请求头 `token` 字段）
-- `ECEJ_APP_KEY`：卡列表接口的 appKey（可选；不配置则用代码内置的抓包值，appKey 失效时从小程序重新抓包后配置此项）
 - `FEISHU_WEBHOOK`：飞书自定义机器人 webhook 地址
 - `MAIL_FROM`：发件邮箱（QQ 邮箱，如 `xxx@qq.com`；若 QQ SMTP 拒绝 GitHub 海外 IP 可改用其他 SMTP 服务，配合 `MAIL_SMTP_HOST`）
 - `MAIL_AUTH_CODE`：邮箱 SMTP 授权码（QQ 邮箱在「设置 → 账户 → POP3/SMTP 服务」开启后获取）

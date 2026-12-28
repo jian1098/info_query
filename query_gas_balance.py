@@ -3,11 +3,8 @@
 """查询 e城e家小程序天然气余额，并推送到飞书机器人。
 
 流程：
-  1. POST /livingpay/v3/xcx/getBingCardListV5.json 获取绑定卡片列表，
-     从中动态取 cityId / companyCode / businessType / contractNo /
-     paymentNo / meterType 等参数；
-  2. POST /cfgcenter/familyDevice/queryGasMeter 查询燃气余额；
-  3. 推送飞书机器人（燃气余额 / 燃气表阀门状态 / 电池电量）。
+  1. POST /cfgcenter/familyDevice/queryGasMeter 查询燃气余额（参数固定）；
+  2. 推送飞书机器人（燃气余额 / 燃气表阀门状态 / 电池电量）。
 
 用法（GitHub Actions 环境变量）：
   ECEJ_TOKEN        e城e家 token（必填，来自 GitHub Secrets）
@@ -18,7 +15,6 @@
 import json
 import os
 import re
-import secrets
 import smtplib
 import ssl
 import sys
@@ -30,19 +26,22 @@ from email.mime.text import MIMEText
 from email.utils import formataddr
 
 BASE_URL = "https://wechatapp.ecej.com"
-CARD_LIST_URL = BASE_URL + "/livingpay/v3/xcx/getBingCardListV5.json"
 GAS_METER_URL = BASE_URL + "/cfgcenter/familyDevice/queryGasMeter"
 MAX_RETRY = 3
 
-# 卡列表接口未提供、余额接口需要的参数，暂时写死
-FIXED_TERMINAL_TYPE = 201
-FIXED_E_APP_KEY = "Tn535XYcTn535XYc"
-# 签名算法未知，先沿用抓包值；若接口开始报签名错误需重新抓包更新
-FIXED_SIGN = "CDCA093F0542D7A766F606D96600797A"
-CLIENT_TYPE = "wxxcx"
-# appKey 疑似登录时下发、与 token 绑定的固定值，先沿用抓包值；
-# 可用环境变量 ECEJ_APP_KEY 覆盖（放入 GitHub Secrets）
-DEFAULT_APP_KEY = "20261225144249e793ad6b7ff4f924c6ee48d49f19b38d"
+# 余额查询接口参数（抓包固定值；sign 算法未知，若接口报签名/参数错误需重新抓包更新）
+GAS_METER_BODY = {
+    "terminalType": 201,
+    "cityId": 20,
+    "eAppKey": "Tn535XYcTn535XYc",
+    "companyCode": "0622",
+    "businessType": 21,
+    "contractNo": "3101539904",
+    "paymentNumber": "A01362310409176",
+    "meterType": 1,
+    "sign": "CDCA093F0542D7A766F606D96600797A",
+    "timestamp": 1798177452047,
+}
 
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)"
 
@@ -85,59 +84,9 @@ def post(url, token, body, content_type="application/json"):
             raise RuntimeError("重试 %d 次后仍异常：%s: %s" % (MAX_RETRY, type(e).__name__, e))
 
 
-def multipart_body(fields):
-    """构造 multipart/form-data body，返回 (body_bytes, content_type)。"""
-    boundary = "----infoquery" + secrets.token_hex(12)
-    parts = []
-    for name, value in fields:
-        parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n"
-                      % (boundary, name, value)).encode("utf-8"))
-    parts.append(("--%s--\r\n" % boundary).encode("utf-8"))
-    return b"".join(parts), "multipart/form-data; boundary=%s" % boundary
-
-
-def fetch_card_list(token):
-    """获取绑定卡片列表（form-data：token / appKey / clientType），返回第一张卡片 dict。"""
-    app_key = os.environ.get("ECEJ_APP_KEY") or DEFAULT_APP_KEY
-    body, content_type = multipart_body([
-        ("token", token),
-        ("appKey", app_key),
-        ("clientType", CLIENT_TYPE),
-    ])
-    payload = post(CARD_LIST_URL, token, body, content_type)
-    log("卡列表响应：%s" % json.dumps(payload, ensure_ascii=False))
-    if payload.get("resultCode") != 200:
-        raise RuntimeError("卡列表接口返回 resultCode=%s message=%s" % (
-            payload.get("resultCode"), payload.get("message") or "未知错误"))
-    data = payload.get("data")
-    if isinstance(data, dict):
-        cards = data.get("data") or data.get("list") or data.get("records") or []
-    elif isinstance(data, list):
-        cards = data
-    else:
-        cards = []
-    if not cards:
-        raise RuntimeError("卡列表为空，未绑定任何卡片")
-    card = cards[0]
-    log("使用卡片：contractNo=%s paymentNo=%s cardType=%s"
-        % (card.get("contractNo"), card.get("paymentNo"), card.get("cardType")))
-    return card
-
-
-def query_gas_balance(token, card):
-    """用卡片信息构造 body 查询燃气余额，返回 data dict。"""
-    body = {
-        "terminalType": FIXED_TERMINAL_TYPE,
-        "cityId": card.get("cityId"),
-        "eAppKey": FIXED_E_APP_KEY,
-        "companyCode": card.get("companyCode"),
-        "businessType": card.get("businessType"),
-        "contractNo": card.get("contractNo"),
-        "paymentNumber": card.get("paymentNo"),
-        "meterType": card.get("meterType"),
-        "sign": FIXED_SIGN,
-        "timestamp": int(time.time() * 1000),
-    }
+def query_gas_balance(token):
+    """查询燃气余额，返回 data dict。"""
+    body = GAS_METER_BODY
     log("余额查询 body：%s" % json.dumps(body, ensure_ascii=False))
     payload = post(GAS_METER_URL, token,
                    json.dumps(body, ensure_ascii=False).encode("utf-8"))
@@ -278,14 +227,12 @@ def main():
     if not webhook:
         log("缺少环境变量 FEISHU_WEBHOOK，本次不推送")
 
-    log("=== 1/2 获取卡片列表 ===")
+    log("=== 查询燃气余额 ===")
     ok = False
     low_balance = False
     report = ""
     try:
-        card = fetch_card_list(token)
-        log("=== 2/2 查询燃气余额 ===")
-        data = query_gas_balance(token, card)
+        data = query_gas_balance(token)
         balance = data.get("gasMeterBalance")
         valve = data.get("deviceEnum") or "未知"
         battery = data.get("batteryStatusEnum") or "未知"
