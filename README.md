@@ -1,6 +1,15 @@
 # info_query
 自用数据查询推送仓库，定时查询各类余额/信息并推送通知。
 
+> ⚠️ **本项目已废弃**
+>
+> e城e家燃气余额任务（`query_gas_balance.py`）因 **token 有效期不足一天** 而无法长期使用：
+> 每次都要重新微信登录抓包获取 token；token 过期后接口返回
+> `{"resultCode": 400, "message": "", "data": "用户信息不存在！"}`，
+> 定时任务无法自动续期，故停止维护。
+>
+> 以下内容仅作历史记录保留。
+
 ## 架构
 
 - 每个查询任务一个 Python 脚本（如 `query_gas_balance.py`），通过 GitHub Actions 定时触发；
